@@ -1,20 +1,21 @@
 # Analytics
 
-Privacy-first, server-side pageview tracking on Cloudflare Workers + D1.
-No cookies, no client-side JavaScript, no third-party services. Runs on
-the Cloudflare Workers Free plan.
+Privacy-first pageview tracking on Cloudflare Workers + D1. A small
+first-party beacon reports each page view; everything else is derived,
+stored, and aggregated server-side. No cookies, no third-party services.
+Runs on the Cloudflare Workers Free plan.
 
 ## Architecture
 
 ```
-Request
-  ↓
-guard middleware    → 404 on reconnaissance paths
+Page request
   ↓
 response returned   → no DB write on the page request itself
+                      (unknown paths render the 404 page)
 
 [ Browser, after page loads ]
-inline script in BaseLayout → navigator.sendBeacon('/api/event', { r: document.referrer })
+inline script in BaseLayout → navigator.sendBeacon('/api/event', { r: referrer })
+                              (not sent on /stats, on the 404 page, or while prerendering)
   ↓
 POST /api/event     → validates UA + same-origin Referer → INSERT into pageview_events
 
@@ -25,7 +26,7 @@ scheduled() → handleCron(db)
   → refresh stats_all_time (only if anything was processed)
 
 [ on /stats request ]
-getStatsPageData(db) → 13-query batch → render
+getDashboardData(db) → 16-query batch → render
 ```
 
 ## Design
@@ -33,11 +34,14 @@ getStatsPageData(db) → 13-query batch → render
 - Three layers of bot filtering with different cost and strictness:
   the **browser beacon** drops anything that does not execute JS, the
   **`/api/event` endpoint** applies cheap header checks (UA, same-origin
-  Referer), and the **cron CTE** catches behavioural anomalies on read.
+  Referer), and a **bot-filter CTE** catches behavioural anomalies
+  wherever raw events are read: the nightly rollup and the live
+  dashboard queries.
 - Raw events fold into rollups; raw rows are deleted in the same batch
   that aggregates their date.
-- Behavioural bot filtering happens at aggregation via a CTE — never at
-  write time.
+- Behavioural bot filtering happens on read via a CTE
+  (`botFilterCte` in `src/lib/analytics/bot-filter.ts`) — never at
+  write time. Filtered events are discarded, not counted.
   A visitor is considered bot-like if it exceeds `BOT_THRESHOLD_PER_DAY`
   events in one UTC day, or if it creates a short same-path burst
   (`BOT_BURST_HITS` hits within `BOT_BURST_WINDOW_SECONDS`).
@@ -55,18 +59,18 @@ Migrations: `migrations/0001_analytics.sql` (schema),
 
 ### `pageview_events` — raw events
 
-One row per tracked request. Deleted in the same batch that aggregates
-its date.
+One row per accepted beacon, i.e. one pageview. Deleted in the same
+batch that aggregates its date.
 
-| Column       | Type         | Notes                           |
-| ------------ | ------------ | ------------------------------- |
-| `id`         | INTEGER      | autoincrement PK                |
-| `visitor_id` | TEXT         | 16-hex truncated SHA-256        |
-| `path`       | TEXT         | normalised lowercase path       |
-| `referrer`   | TEXT \| NULL | external hostname only          |
-| `country`    | TEXT \| NULL | from `cf-ipcountry` header      |
-| `browser`    | TEXT \| NULL | from `ua-parser-js`             |
-| `created_at` | TEXT         | UTC ISO timestamp (set in code) |
+| Column       | Type         | Notes                                                       |
+| ------------ | ------------ | ----------------------------------------------------------- |
+| `id`         | INTEGER      | autoincrement PK                                            |
+| `visitor_id` | TEXT         | 16-hex truncated SHA-256                                    |
+| `path`       | TEXT         | normalised lowercase path                                   |
+| `referrer`   | TEXT \| NULL | external hostname, on a visit's first counted pageview only |
+| `country`    | TEXT \| NULL | from `cf-ipcountry` header                                  |
+| `browser`    | TEXT \| NULL | from `ua-parser-js`                                         |
+| `created_at` | TEXT         | UTC ISO timestamp (set in code)                             |
 
 Indexes: `(created_at)`, `(visitor_id, created_at)`, `(path, created_at)`.
 
@@ -89,26 +93,30 @@ overestimate true unique visitors over multi-day windows.
 
 ## Request-time tracking
 
-### `guard` middleware
-
-Returns `404` immediately for reconnaissance paths so they never reach
-Astro's router or the analytics code:
-
-- Extensions: `.php`, `.asp`, `.aspx`, `.jsp`, `.cgi`, `.bak`, `.old`,
-  `.sql`, `.log`, `.htaccess`, `.ini`, `.config`
-- Path prefixes: `/wp-`, `/wordpress`, `/admin`, `/phpmyadmin`,
-  `/.env`, `/.git`, `/.svn`, `/.aws`, `/setup`, `/install`
-
 ### Browser beacon
 
 An inline script in `BaseLayout.astro` calls `navigator.sendBeacon(
-'/api/event', ...)` on every `astro:page-load` event. The body is the
-minimum needed — `{ r: document.referrer || null }`. Everything else
-(path, IP, country, UA) is derived server-side from request headers and
-never trusted from the browser.
+'/api/event', ...)` on `astro:page-load`. It sends nothing on `/stats`,
+on the 404 page (marked with `data-page-not-found` on `<main>` in
+`src/pages/404.astro`), or during browser prerendering.
+
+The body contains `{ r: referrer }`. A new document navigation
+uses `document.referrer || null`. Reloads, history traversals, and subsequent
+ClientRouter navigations send `null`. The script retains the initial referrer
+while beacon sending is skipped, such as when an external visitor first lands
+on a 404, and clears it after the first pageview beacon is accepted.
+The server derives the path, IP, country, and UA from request headers.
+
+Referrer hits therefore count arrivals by source, not pageviews. Rows
+aggregated before this behaviour was introduced counted every pageview
+of the visit.
+
+Because the 404 page sends no beacon, broken links and probes for paths
+like `/wp-login.php` are not recorded. There is no request-time guard:
+unknown paths reach Astro and render the 404 page.
 
 Bots that do not execute JavaScript drop out here. Bots that do still
-have to pass the endpoint filters and the cron CTE.
+have to pass the endpoint filters and the bot-filter CTE.
 
 ### `/api/event` endpoint
 
@@ -123,6 +131,10 @@ the request (HTTP 204, silently dropped) if any of:
 
 Otherwise the endpoint computes the visitor ID, parses the UA, normalises
 the referrer hostname, and `INSERT`s a single row.
+
+The endpoint does not check that the path is an existing page. 404s are
+kept out by the beacon; a hand-made POST with a browser User-Agent and a
+same-origin `Referer` is still accepted for any other path.
 
 ### Visitor ID
 
@@ -241,28 +253,42 @@ FROM stats_monthly GROUP BY path;
 
 ## Dashboard
 
-`/stats` (`src/pages/stats.astro`) calls `getStatsPageData(db)` from
-`src/lib/analytics/stats-page.ts`, which delegates to
-`getDashboardData(db)` in `src/lib/analytics/dashboard-stats.ts` and runs one
-`db.batch` of 13 queries.
+`/stats` (`src/pages/stats.astro`) calls `getDashboardData(db)` from
+`src/lib/analytics/dashboard-stats.ts`, which runs one `db.batch` of
+16 queries.
 
-| Section                    | Source                                  | Bot handling             |
-| -------------------------- | --------------------------------------- | ------------------------ |
-| Live (today)               | `pageview_events`                       | in-query CTE             |
-| Yesterday                  | `pageview_events`                       | in-query CTE             |
-| Last 7 days                | `stats_daily_totals`                    | already excluded by cron |
-| Last 30 days               | `stats_daily_totals`                    | already excluded by cron |
-| Top pages (all time)       | `stats_all_time`                        | already excluded by cron |
-| Top pages (30 days)        | `stats_daily`                           | already excluded by cron |
-| Referrers (30 days)        | `stats_daily_referrers`                 | already excluded by cron |
-| Browsers (30 days)         | `stats_daily_browsers`                  | already excluded by cron |
-| Countries (30 days)        | `stats_daily_countries`                 | already excluded by cron |
-| Headline totals (7/30/all) | `stats_daily_totals` / `stats_all_time` | already excluded by cron |
+| Section                                            | Source                                  | Bot handling             |
+| -------------------------------------------------- | --------------------------------------- | ------------------------ |
+| Live totals (today)                                | `pageview_events`                       | in-query CTE             |
+| Live pages, referrers, countries, browsers (today) | `pageview_events`                       | in-query CTE             |
+| Yesterday                                          | `pageview_events`                       | in-query CTE             |
+| Last 7 days                                        | `stats_daily_totals`                    | already excluded by cron |
+| Last 30 days                                       | `stats_daily_totals`                    | already excluded by cron |
+| Top pages (all time)                               | `stats_all_time`                        | already excluded by cron |
+| Top pages (30 days)                                | `stats_daily`                           | already excluded by cron |
+| Referrers (30 days)                                | `stats_daily_referrers`                 | already excluded by cron |
+| Browsers (30 days)                                 | `stats_daily_browsers`                  | already excluded by cron |
+| Countries (30 days)                                | `stats_daily_countries`                 | already excluded by cron |
+| Headline totals (7/30/all)                         | `stats_daily_totals` / `stats_all_time` | already excluded by cron |
 
 Live and Yesterday read raw events because their dates fall within the
 2-day buffer and aren't aggregated yet; their CTEs are scoped to today /
 yesterday respectively. Everything else reads rollups, which therefore
 lag by ~2 days.
+
+In the live Referrers list, `No referrer` covers direct arrivals and
+every pageview after a visit's first.
+
+### Known limitations
+
+- The 7- and 30-day totals and tables read rollups only, filtered with
+  `date >= date('now', '-N days')`. They end two days ago and never
+  include today or yesterday.
+- A day with no human traffic has no `stats_daily_totals` row, so the
+  daily tables skip it.
+- The "All time" visitors figure sums `stats_all_time.visitors`, which is
+  per path: a visitor who reads three pages in one day counts three
+  times. The 7- and 30-day figures use per-day distinct visitors.
 
 ## Examples
 
@@ -299,7 +325,9 @@ nightly runs.
 
 ## Privacy
 
-- No cookies, no localStorage, no client-side JavaScript, no fingerprinting libs.
+- No cookies, no localStorage for analytics, no fingerprinting libs. The
+  only client-side code is the inline beacon, which sends just the
+  external referrer. (The theme preference uses localStorage separately.)
 - Raw IP anonymised before hashing, never stored.
 - Visitor hash rotates daily (date in the input) → no cross-day tracking.
 - 64-bit truncation + server-only `ANALYTICS_SALT` → not reversible to an IP.
@@ -345,11 +373,12 @@ wrangler tail
 
 ### One-time cleanup of bot junk paths
 
-The `200 HTML only` filter rejects bot probes going forward. Any junk
-paths recorded before the filter existed (e.g. `/backend/.env`, `/env`,
-`/security.txt`, `/sitemap.xml.gz`) are still in `pageview_events`
-until cron drains them — and low-volume probes (≤ `BOT_THRESHOLD_PER_DAY`
-hits/day) are filtered only if they create a same-path burst.
+The 404 page sends no beacon, so probes and broken links are not
+recorded going forward. Any junk paths recorded before that (e.g.
+`/backend/.env`, `/env`, `/security.txt`, `/sitemap.xml.gz`) are still
+in `pageview_events` until cron drains them — and low-volume probes
+(≤ `BOT_THRESHOLD_PER_DAY` hits/day) are filtered only if they create a
+same-path burst.
 
 Drain them once with:
 
@@ -360,6 +389,12 @@ WHERE path NOT IN ('/', '/about', '/posts')
   AND path NOT LIKE '/posts/%';
 "
 ```
+
+Dates that were already aggregated keep these paths in `stats_daily`,
+`stats_monthly`, and `stats_all_time`. The same `WHERE` clause removes
+them there; run it against all three, because cron rebuilds
+`stats_monthly` only for the months of the dates it processes. Their
+views stay in `stats_daily_totals`, which has no path column.
 
 Update the path list above when you add a new top-level page.
 

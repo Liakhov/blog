@@ -57,21 +57,13 @@ const socialImageURL = new URL(`/${SITE.ogImage || 'og.png'}`, Astro.url);
 
     <script is:inline>
       (function () {
-        const THEME_KEY = 'theme';
         const themeValue =
-          localStorage.getItem(THEME_KEY) ||
+          localStorage.getItem('theme') ||
           (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 
         document.documentElement.dataset.theme = themeValue;
-        window.theme = {
-          themeValue,
-          getTheme: () => window.theme.themeValue,
-          setTheme: val => {
-            window.theme.themeValue = val;
-            document.documentElement.dataset.theme = val;
-            localStorage.setItem(THEME_KEY, val);
-          }
-        };
+        // theme-handler.ts picks this up and adds getTheme/setTheme.
+        window.theme = { themeValue };
       })();
     </script>
     <ClientRouter />
@@ -81,16 +73,28 @@ const socialImageURL = new URL(`/${SITE.ogImage || 'og.png'}`, Astro.url);
 
     <script src="../scripts/theme-handler.ts"></script>
     <script is:inline>
-      document.addEventListener('astro:page-load', () => {
-        if (document.prerendering || location.pathname.startsWith('/stats')) return;
-        try {
-          const body = JSON.stringify({ r: document.referrer || null });
-          const blob = new Blob([body], { type: 'application/json' });
-          navigator.sendBeacon('/api/event', blob);
-        } catch {
-          /* ignore */
-        }
-      });
+      (function () {
+        // Sent once, with the first counted page of a fresh arrival.
+        // A reload or Back keeps the old document.referrer, so ignore it then.
+        const navigationType = performance.getEntriesByType('navigation')[0]?.type;
+        let referrer = navigationType === 'navigate' ? document.referrer || null : null;
+
+        document.addEventListener('astro:page-load', () => {
+          if (
+            document.prerendering ||
+            location.pathname.startsWith('/stats') ||
+            document.querySelector('[data-page-not-found]')
+          )
+            return;
+          try {
+            const body = JSON.stringify({ r: referrer });
+            const blob = new Blob([body], { type: 'application/json' });
+            if (navigator.sendBeacon('/api/event', blob)) referrer = null;
+          } catch {
+            /* ignore */
+          }
+        });
+      })();
     </script>
   </body>
 </html>

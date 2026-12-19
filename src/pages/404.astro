@@ -9,7 +9,11 @@ import { SITE } from '@/consts';
 <BaseLayout title={`404 Not Found | ${SITE.title}`} noindex>
   <Header />
 
-  <main id="main-content" class="wrapper flex flex-1 items-center justify-center">
+  <main
+    id="main-content"
+    data-page-not-found
+    class="wrapper flex flex-1 items-center justify-center"
+  >
     <div class="mb-14 flex flex-col items-center justify-center">
       <h1 class="text-3xl font-bold sm:text-4xl">404</h1>
       <p class="mt-4">Page Not Found</p>
