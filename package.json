@@ -27,11 +27,6 @@
     "tailwindcss": "^4.3.3",
     "ua-parser-js": "^2.0.10"
   },
-  "pnpm": {
-    "overrides": {
-      "@tailwindcss/typography>postcss-selector-parser": "^7.1.6"
-    }
-  },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261023.1",
     "@tailwindcss/typography": "^0.5.20",
