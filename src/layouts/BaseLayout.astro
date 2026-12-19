@@ -1,67 +1,22 @@
 ---
-import { Font } from 'astro:assets';
 import { ClientRouter } from 'astro:transitions';
-import type { ImageMetadata } from 'astro';
 import { PUBLIC_GOOGLE_SITE_VERIFICATION } from 'astro:env/client';
 import { SITE } from '@/consts';
 import '@/styles/global.css';
 
 type Props = {
   title?: string;
-  author?: string;
   description?: string;
-  ogImage?: string | ImageMetadata;
-  canonicalURL?: string | URL;
-  pubDatetime?: Date;
-  modDatetime?: Date | null;
-  pageType?: 'website' | 'article';
   noindex?: boolean;
-  scrollSmooth?: boolean;
 };
 
-const {
-  title = SITE.title,
-  author = SITE.author,
-  description = SITE.desc,
-  ogImage,
-  canonicalURL = new URL(Astro.url.pathname, Astro.url),
-  pubDatetime,
-  modDatetime,
-  pageType = 'website',
-  noindex = false,
-  scrollSmooth = false
-} = Astro.props;
-
-// Resolve OG image: imported asset → use .src; string → use as-is; nothing → site default
-const ogImageSrc =
-  typeof ogImage === 'string'
-    ? ogImage
-    : ogImage?.src
-      ? ogImage.src
-      : SITE.ogImage
-        ? `/${SITE.ogImage}`
-        : '/og.png';
-
-const socialImageURL = new URL(ogImageSrc, Astro.url).href;
-
-const ogMeta: [string, string][] = [
-  ['og:type', pageType],
-  ['og:title', title],
-  ['og:description', description],
-  ['og:url', canonicalURL.toString()],
-  ['og:image', socialImageURL]
-];
-
-if (pubDatetime) {
-  ogMeta.push(['article:published_time', pubDatetime.toISOString()]);
-}
-if (modDatetime) {
-  ogMeta.push(['article:modified_time', modDatetime.toISOString()]);
-}
+const { title = SITE.title, description = SITE.desc, noindex = false } = Astro.props;
+const canonicalURL = new URL(Astro.url.pathname, Astro.url);
+const socialImageURL = new URL(`/${SITE.ogImage || 'og.png'}`, Astro.url);
 ---
 
 <!doctype html>
-<html dir={SITE.dir} lang={SITE.lang ?? 'en'} class:list={[{ 'scroll-smooth': scrollSmooth }]}>
+<html dir={SITE.dir} lang={SITE.lang}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width" />
@@ -72,14 +27,16 @@ if (modDatetime) {
     <!-- Primary meta -->
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="author" content={author} />
+    <meta name="author" content={SITE.author} />
     {noindex && <meta name="robots" content="noindex, nofollow" />}
     <link rel="sitemap" href="/sitemap-index.xml" />
 
     <!-- Open Graph (Twitter reads these as fallback) -->
-    {ogMeta.map(([property, content]) => <meta property={property} content={content} />)}
-
-    <!-- Twitter-only (no OG equivalent) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalURL.href} />
+    <meta property="og:image" content={socialImageURL.href} />
     <meta name="twitter:card" content="summary_large_image" />
 
     <!-- RSS feed auto-discovery -->
@@ -90,78 +47,46 @@ if (modDatetime) {
       href={new URL('rss.xml', Astro.site)}
     />
 
-    {
-      PUBLIC_GOOGLE_SITE_VERIFICATION && (
-        <meta name="google-site-verification" content={PUBLIC_GOOGLE_SITE_VERIFICATION} />
-      )
-    }
+    {PUBLIC_GOOGLE_SITE_VERIFICATION && (
+      <meta name="google-site-verification" content={PUBLIC_GOOGLE_SITE_VERIFICATION} />
+    )}
 
     <script is:inline>
       (function () {
         const THEME_KEY = 'theme';
-        const Themes = { LIGHT: 'light', DARK: 'dark' };
-        const initialColorScheme = ''; // Set to "light" or "dark" to override system default
+        const themeValue =
+          localStorage.getItem(THEME_KEY) ||
+          (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 
-        /**
-         * Determines the preferred theme
-         */
-        function getPreferTheme() {
-          const storedTheme = localStorage.getItem(THEME_KEY);
-          if (storedTheme) return storedTheme;
-
-          if (initialColorScheme) return initialColorScheme;
-
-          return window.matchMedia('(prefers-color-scheme: dark)').matches
-            ? Themes.DARK
-            : Themes.LIGHT;
-        }
-
-        const themeValue = getPreferTheme();
-
-        // 1. Set the data-theme attribute on <html> immediately
-        // document.documentElement is faster and more reliable than firstElementChild
-        document.documentElement.setAttribute('data-theme', themeValue);
-
-        // 2. Minimal Global API to be picked up by the main script later
+        document.documentElement.dataset.theme = themeValue;
         window.theme = {
-          themeValue: themeValue,
+          themeValue,
           getTheme: () => window.theme.themeValue,
           setTheme: val => {
             window.theme.themeValue = val;
-            // This will be overridden by the full script later,
-            // but works as a fallback if the main script is slow to load
-            document.documentElement.setAttribute('data-theme', val);
+            document.documentElement.dataset.theme = val;
             localStorage.setItem(THEME_KEY, val);
           }
         };
       })();
     </script>
-
-    <!-- Per-page head injection -->
-    <slot name="head" />
-
     <ClientRouter />
   </head>
   <body>
     <slot />
 
     <script src="../scripts/theme-handler.ts"></script>
-
     <script is:inline>
-      (function () {
-        function sendBeacon() {
-          if (document.prerendering) return;
-          if (location.pathname.startsWith('/stats')) return;
-          try {
-            const body = JSON.stringify({ r: document.referrer || null });
-            const blob = new Blob([body], { type: 'application/json' });
-            navigator.sendBeacon('/api/event', blob);
-          } catch {
-            /* ignore */
-          }
+      document.addEventListener('astro:page-load', () => {
+        if (document.prerendering || location.pathname.startsWith('/stats')) return;
+        try {
+          const body = JSON.stringify({ r: document.referrer || null });
+          const blob = new Blob([body], { type: 'application/json' });
+          navigator.sendBeacon('/api/event', blob);
+        } catch {
+          /* ignore */
         }
-        document.addEventListener('astro:page-load', sendBeacon);
-      })();
+      });
     </script>
   </body>
 </html>

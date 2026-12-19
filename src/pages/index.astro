@@ -4,20 +4,48 @@ import HomeLayout from '@/layouts/HomeLayout.astro';
 import Card from '@/components/Card.astro';
 
 const posts = await getCollection('posts', ({ data }) => !data.draft);
-const sortedPosts = posts
+const recentPosts = posts
   .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf())
   .slice(0, 4);
 ---
 
 <HomeLayout>
-  <h4>Hi, I'm Yurii 👋🏻</h4>
+  <h1 class="mb-0 text-2xl font-semibold">
+    Hey, I'm
+    <span class="relative">
+      {' '}
+      Yurii
+      <svg
+        class="absolute w-full left-0 fill-accent"
+        viewBox="0 0 72 8"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path d="M1.2 5.4C15 1.3 46.8-1.5 66.9 2.1c3.7.6 4.5 1.4 4.1 2.1-.4.6-1.8.7-5.3.4C45.6 2.8 23.2 4.7 3.1 7 .8 7.3-.4 6 1.2 5.4Z"></path>
+      </svg>
+    </span>{' '}
+    👋🏻
+  </h1>
+  <p class="mt-6 mb-3 text-[1.16rem] leading-[1.45] tracking-[-0.02em] text-balance">
+    <strong>Building software, products, and the tools behind them.</strong>
+  </p>
   <p>
-    I am a Software Engineer from Ukraine. I work with Angular, SvelteKit, TypeScript, Node.js, and
-    Prisma across the full stack. Here I share practical things I've picked up while building real
-    projects — and my experiments with AI tooling along the way.
+    I'm a software engineer working across the stack, primarily with{' '}
+    <strong>TypeScript, Angular, SvelteKit, and Node.js</strong> — from shaping ideas and making
+    technical decisions to shipping real software.
+  </p>
+  <p>
+    My background is in web platforms and product engineering, with experience in AI agent systems
+    as well.
+  </p>
+  <p>
+    Outside of work, I build my own products, experiment with developer tooling, and share what I
+    learn along the way.
   </p>
 
   <ul slot="recent-posts">
-    {sortedPosts.map(post => <Card {...post} />)}
+    {recentPosts.map(post => (
+      <Card {...post} />
+    ))}
   </ul>
 </HomeLayout>
