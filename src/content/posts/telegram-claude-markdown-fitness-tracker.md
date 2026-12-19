@@ -1,5 +1,5 @@
 ---
-title: "Telegram + Claude + markdown: an AI fitness tracker for $1–3/month"
+title: 'Telegram + Claude + markdown: an AI fitness tracker for $1–3/month'
 author: Yurii Liakhov
 description: A personal fitness tracker in Telegram built on Claude and markdown files. Two months of usage, real billing from Anthropic Console, hybrid Haiku + Sonnet, $1–3/month.
 pubDate: 2026-05-20T21:00:00Z
@@ -115,11 +115,11 @@ All of this works without a separate backend API, ORM, or CRUD logic. System sta
 
 To avoid loading the full context on every request, MILO uses a three-tier context system:
 
-| Tier   | Content                 | Loaded when                       |
-| ------ | ----------------------- | --------------------------------- |
-| Tier 0 | `SOUL.md` + `SYSTEM.md` | always in context                 |
-| Tier 1 | skill headers           | name + description always loaded  |
-| Tier 2 | full `SKILL.md`         | only after activation             |
+| Tier   | Content                 | Loaded when                      |
+| ------ | ----------------------- | -------------------------------- |
+| Tier 0 | `SOUL.md` + `SYSTEM.md` | always in context                |
+| Tier 1 | skill headers           | name + description always loaded |
+| Tier 2 | full `SKILL.md`         | only after activation            |
 
 The model initially sees only short skill descriptions — the full markdown file is loaded only when a skill is actually needed. This reduces latency, lowers cost, and allows new skills to be added without changing code.
 
@@ -187,12 +187,12 @@ Sonnet with cache:    tokens_in: 848   | cache_hit: 3,457
 
 Billing over two months:
 
-| Month        | Haiku | Sonnet | Total     |
-| ------------ | ----- | ------ | --------- |
-| April 2026   | $2.65 | $0.58  | **$3.23** |
-| May 2026     | $0.09 | $0.62  | **$1.20** |
+| Month      | Haiku | Sonnet | Total     |
+| ---------- | ----- | ------ | --------- |
+| April 2026 | $2.65 | $0.58  | **$3.23** |
+| May 2026   | $0.09 | $0.62  | **$1.20** |
 
-April was more expensive because of the migration week from Haiku to Sonnet. May reflects stable usage: workout logging, "what's today's workout?" queries, weight analysis. 
+April was more expensive because of the migration week from Haiku to Sonnet. May reflects stable usage: workout logging, "what's today's workout?" queries, weight analysis.
 
 Steady-state cost is around **$1–2/month**.
 

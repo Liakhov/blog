@@ -47,9 +47,11 @@ const socialImageURL = new URL(`/${SITE.ogImage || 'og.png'}`, Astro.url);
       href={new URL('rss.xml', Astro.site)}
     />
 
-    {PUBLIC_GOOGLE_SITE_VERIFICATION && (
-      <meta name="google-site-verification" content={PUBLIC_GOOGLE_SITE_VERIFICATION} />
-    )}
+    {
+      PUBLIC_GOOGLE_SITE_VERIFICATION && (
+        <meta name="google-site-verification" content={PUBLIC_GOOGLE_SITE_VERIFICATION} />
+      )
+    }
 
     <script is:inline>
       (function () {

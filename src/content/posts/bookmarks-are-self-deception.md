@@ -88,7 +88,7 @@ Plan:
 - Create wiki/sources/2026-07-01-karpathy-llm-wiki.md
 - Update wiki/topics/llm-wiki-pattern.md
 - Update wiki/index.md
- 
+
 Proceed?
 ```
 
@@ -175,7 +175,7 @@ The value isn't in magic — it's that the gap between "I read something useful"
 Bookmarks gave me the illusion of progress. Notion gave a tidy archive. The first version of `second-brain` taught me a different lesson: even a good idea dies if there's too much process around it.
 
 Markdown + an agent gives a system that can grow, but only if it stays simple enough. In knowledge management, the system that wins isn't the most perfect one — it's the one you actually come back to.
- 
+
 ---
 
 _Template: [github.com/Liakhov/second-brain-template](https://github.com/Liakhov/second-brain-template)_

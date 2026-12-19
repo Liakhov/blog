@@ -1,5 +1,5 @@
 ---
-title: "Stop Babysitting Coding Agents. Give Them Their Own Machine."
+title: 'Stop Babysitting Coding Agents. Give Them Their Own Machine.'
 author: Yurii Liakhov
 description: How I use Docker Sandboxes to let Claude Code and Codex work independently without giving them unrestricted access to my laptop.
 pubDate: 2026-08-11T08:31:04Z
